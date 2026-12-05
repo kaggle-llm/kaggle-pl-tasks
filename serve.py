@@ -147,6 +147,25 @@ TOOLS = [
         path="string",
     ),
     tool(
+        "read_pdf",
+        "Extract text from a PDF file (drawings, specs, datasheets). "
+        "Returns the extracted text.",
+        path="string",
+    ),
+    tool(
+        "read_excel",
+        "Read an Excel/CSV file as structured data. Returns rows as JSON. "
+        "Optionally select a sheet by name.",
+        path="string",
+        sheet="string",
+    ),
+    tool(
+        "run_python",
+        "Run a Python code snippet in the task container and return stdout, "
+        "stderr, and any exception. Use for calculations and data processing.",
+        code="string",
+    ),
+    tool(
         "view_image",
         "View an image file (PNG/JPG) such as a drawing sheet or diagram so "
         "you can read it visually. Returns the image for you to inspect.",
@@ -352,6 +371,53 @@ async def run_tool(session, fn, mcp_clients):
           f"grep -rniI --exclude-dir=.git {pat} {root} 2>/dev/null | head -80"
       )
       return clip(result["output"] or "(no matches)")
+    if name == "read_pdf":
+      p = json.dumps(args["path"])
+      py = (
+          "import sys\n"
+          f"p={p}\n"
+          "try:\n"
+          " from pypdf import PdfReader\n"
+          "except Exception:\n"
+          " try:\n"
+          "  from PyPDF2 import PdfReader\n"
+          " except Exception:\n"
+          "  print('NO_PDF_LIB'); sys.exit(0)\n"
+          "r=PdfReader(p)\n"
+          "for i,pg in enumerate(r.pages):\n"
+          " print(f'--- page {i+1} ---')\n"
+          " print(pg.extract_text() or '')\n"
+      )
+      result = await session.exec(
+          f"python3 -c {json.dumps(py)} 2>&1 | head -400"
+      )
+      return clip(result["output"] or "(empty PDF)")
+    if name == "read_excel":
+      p = json.dumps(args["path"])
+      sh = json.dumps(args.get("sheet"))
+      py = (
+          "import sys, json\n"
+          f"p={p}\n"
+          f"sh={sh}\n"
+          "try:\n"
+          " import openpyxl\n"
+          "except Exception:\n"
+          " print('NO_OPENPYXL'); sys.exit(0)\n"
+          "wb=openpyxl.load_workbook(p, data_only=True)\n"
+          "ws=wb[sh] if sh and sh in wb.sheetnames else wb.active\n"
+          "rows=list(ws.iter_rows(values_only=True))\n"
+          "print(json.dumps(rows[:200], default=str))\n"
+      )
+      result = await session.exec(
+          f"python3 -c {json.dumps(py)} 2>&1 | head -200"
+      )
+      return clip(result["output"] or "(empty sheet)")
+    if name == "run_python":
+      code = args.get("code") or ""
+      result = await session.exec(
+          f"python3 -c {json.dumps(code)} 2>&1"
+      )
+      return clip(result["output"] or "(no output)")
     return f"error: there is no tool named {name}"
   # ValueError: content with an unpaired surrogate
   except (taskbridge.TaskError, taskbridge.MCPError, KeyError, ValueError) as exc:
