@@ -166,6 +166,19 @@ TOOLS = [
         code="string",
     ),
     tool(
+        "read_ifc",
+        "Parse an IFC (Industry Foundation Classes) model file and return a "
+        "summary: schema, project, site, building, storeys, element counts "
+        "by type, and key properties.",
+        path="string",
+    ),
+    tool(
+        "read_dxf",
+        "Parse a DXF/CAD drawing file and return a summary: layers, entity "
+        "counts by type, and bounding box / extents.",
+        path="string",
+    ),
+    tool(
         "view_image",
         "View an image file (PNG/JPG) such as a drawing sheet or diagram so "
         "you can read it visually. Returns the image for you to inspect.",
@@ -418,6 +431,49 @@ async def run_tool(session, fn, mcp_clients):
           f"python3 -c {json.dumps(code)} 2>&1"
       )
       return clip(result["output"] or "(no output)")
+    if name == "read_ifc":
+      p = json.dumps(args["path"])
+      py = (
+          "import sys\n"
+          f"p={p}\n"
+          "try:\n"
+          " import ifcopenshell\n"
+          "except Exception:\n"
+          " print('NO_IFCOPENSHELL'); sys.exit(0)\n"
+          "f=ifcopenshell.open(p)\n"
+          "print('schema:', f.schema)\n"
+          "from collections import Counter\n"
+          "c=Counter(e.is_a() for e in f)\n"
+          "for k,v in c.most_common(30): print(f'{k}: {v}')\n"
+          "for rel in f.by_type('IfcRelContainedInSpatialStructure'):\n"
+          " print('storey:', rel.RelatingStructure.Name if rel.RelatingStructure else '?')\n"
+      )
+      result = await session.exec(
+          f"python3 -c {json.dumps(py)} 2>&1 | head -120"
+      )
+      return clip(result["output"] or "(empty IFC)")
+    if name == "read_dxf":
+      p = json.dumps(args["path"])
+      py = (
+          "import sys\n"
+          f"p={p}\n"
+          "try:\n"
+          " import ezdxf\n"
+          "except Exception:\n"
+          " print('NO_EZDXF'); sys.exit(0)\n"
+          "doc=ezdxf.readfile(p)\n"
+          "msp=doc.modelspace()\n"
+          "from collections import Counter\n"
+          "c=Counter(e.dxftype() for e in msp)\n"
+          "print('layers:', len(doc.layers))\n"
+          "for k,v in c.most_common(30): print(f'{k}: {v}')\n"
+          "ext=msp.bbox() if hasattr(msp,'bbox') else None\n"
+          "print('extents:', ext.extmin if ext else 'n/a', ext.extmax if ext else '')\n"
+      )
+      result = await session.exec(
+          f"python3 -c {json.dumps(py)} 2>&1 | head -80"
+      )
+      return clip(result["output"] or "(empty DXF)")
     return f"error: there is no tool named {name}"
   # ValueError: content with an unpaired surrogate
   except (taskbridge.TaskError, taskbridge.MCPError, KeyError, ValueError) as exc:
