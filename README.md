@@ -1,5 +1,7 @@
 # PLE Engineering Harness
 
+> **▶ Interactive 4D BIM Demo:** https://kaggle-llm.github.io/kaggle-pl-tasks/model_simulation.html
+
 An open WebSocket agent loop that directs an LLM inside a real
 physical-engineering task container. Built on `taskbridge.py`, `serve.py`
 implements the full agent loop with engineering-focused prompting and
