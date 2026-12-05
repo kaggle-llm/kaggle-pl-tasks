@@ -1,0 +1,1 @@
+I have built a clean text/band inspector for the decoded 1600×1100 sheets and extracted the containment and construction table structure from A-602. Next, I am reading the remaining pathway tables, section callouts, and schedule notes across A-602, A-601, and A-301 before drafting `output/solution.py`.
