@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>PLE 4D BIM — Gerçekçi İnşaat Simülasyonu (TW-MP-001 Rev 1)</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background:#0b1120; color:#e2e8f0; overflow:hidden; user-select:none; }
+  #c { width:100vw; height:calc(100vh - 78px); display:block; cursor:grab; }
+  #c:active { cursor:grabbing; }
+  .hud-top {
+    position:fixed; top:12px; left:12px; display:flex; gap:8px; flex-wrap:wrap; pointer-events:none; z-index:10;
+  }
+  .pill {
+    pointer-events:auto; background:rgba(15,23,42,0.84); backdrop-filter:blur(8px);
+    border:1px solid rgba(148,163,184,0.22); border-radius:8px; padding:6px 11px; font-size:12px;
+    display:flex; align-items:center; gap:6px;
+  }
+  .pill b { color:#38bdf8; font-weight:700; }
+  .pill.ok b { color:#34d399; }
+  .panel {
+    position:fixed; top:12px; right:12px; width:285px; max-height:calc(100vh - 102px); overflow-y:auto;
+    background:rgba(15,23,42,0.88); backdrop-filter:blur(10px);
+    border:1px solid rgba(148,163,184,0.22); border-radius:10px; padding:12px; font-size:12px; z-index:10;
+  }
+  .panel h3 { font-size:13px; color:#f8fafc; margin-bottom:8px; display:flex; justify-content:space-between; }
+  .panel h4 { font-size:11px; color:#94a3b8; text-transform:uppercase; letter-spacing:.05em; margin:10px 0 5px; }
+  .crane-row { background:rgba(30,41,59,0.75); border-radius:6px; padding:6px 8px; margin-bottom:5px; border-left:3px solid #fbbf24; }
+  .crane-row .st { color:#94a3b8; font-size:11px; margin-top:2px; }
+  .act-list { display:flex; flex-direction:column; gap:4px; max-height:175px; overflow-y:auto; }
+  .act-item { display:flex; justify-content:space-between; align-items:center; background:rgba(30,41,59,0.65); padding:4px 7px; border-radius:5px; font-size:11px; }
+  .badge { padding:1px 6px; border-radius:4px; font-weight:700; font-size:10px; color:#0f172a; }
+  .insp { background:rgba(30,58,138,0.35); border:1px solid rgba(96,165,250,0.35); border-radius:7px; padding:8px; margin-top:6px; line-height:1.45; }
+  .bar {
+    height:78px; padding:0 16px; display:flex; gap:10px; align-items:center;
+    background:#0f172a; border-top:1px solid rgba(148,163,184,0.2); flex-wrap:nowrap;
+  }
+  button {
+    padding:7px 13px; background:#2563eb; border:none; border-radius:7px; color:#fff; cursor:pointer; font-weight:600; font-size:12px;
+    transition:background .15s;
+  }
+  button:hover { background:#1d4ed8; }
+  button.sec { background:#334155; }
+  button.sec:hover { background:#475569; }
+  .scrub-wrap { flex:1; display:flex; align-items:center; gap:10px; min-width:180px; }
+  input[type=range] { accent-color:#38bdf8; cursor:pointer; }
+  #scrub { flex:1; }
+  .cam-btns { display:flex; gap:5px; }
+  .legend { display:flex; gap:5px; font-size:10px; flex-wrap:wrap; margin-top:6px; }
+  .legend span { padding:2px 6px; border-radius:4px; font-weight:600; color:#0f172a; }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div class="hud-top">
+    <div class="pill">Proje: <b>Academic Bldg L2–L4 (TW-MP-001)</b></div>
+    <div class="pill">Skor: <b>0.3024</b></div>
+    <div class="pill">Gün: <b id="dayNum">0</b> / 250</div>
+    <div class="pill">İlerleme: <b id="pct">0%</b></div>
+    <div class="pill ok">Stabilite: <b>42/42 PASS</b></div>
+  </div>
+
+  <div class="panel">
+    <h3><span>4D Şantiye Telemetrisi</span><span id="activeCnt" style="color:#38bdf8">0 aktif</span></h3>
+    <h4>Kule Vinçler (Güney Cephe)</h4>
+    <div class="crane-row"><b>CP-W (Batı • A–B)</b><div class="st" id="st-CP-W">Beklemede</div></div>
+    <div class="crane-row"><b>CP-C (Merkez • C–E)</b><div class="st" id="st-CP-C">Beklemede</div></div>
+    <div class="crane-row"><b>CP-E (Doğu • F–G)</b><div class="st" id="st-CP-E">Beklemede</div></div>
+
+    <h4>Şu An Sahadaki İşler</h4>
+    <div class="act-list" id="actList"></div>
+
+    <h4>Bölge İnceleyici (3D'de Tıkla)</h4>
+    <div class="insp" id="insp">Detayları görmek için binadaki herhangi bir kat/bölgeye tıklayın.</div>
+
+    <h4>Gösterge</h4>
+    <div class="legend">
+      <span style="background:#60a5fa">COL Kolon</span>
+      <span style="background:#94a3b8">SCAF İskele</span>
+      <span style="background:#eab308">SHOR Dikme</span>
+      <span style="background:#f97316">RS-16 Reshore</span>
+      <span style="background:#ef4444">RBAR Demir</span>
+      <span style="background:#38bdf8">POUR Taze Beton</span>
+      <span style="background:#cbd5e1">Kürlenmiş Döşeme</span>
+    </div>
+  </div>
+
+  <div class="bar">
+    <button id="play">▶ Başlat</button>
+    <button id="reset" class="sec">↺ Sıfırla</button>
+    <div class="pill" style="background:#1e293b">
+      <span>Hız:</span>
+      <input type="range" id="speed" min="0.5" max="10" step="0.5" value="2" style="width:85px">
+      <b id="spdLbl">2.0 gün/sn</b>
+    </div>
+    <div class="scrub-wrap">
+      <span style="font-size:12px;color:#94a3b8">Gün 0</span>
+      <input type="range" id="scrub" min="0" max="250" step="0.2" value="0">
+      <span style="font-size:12px;color:#94a3b8">250</span>
+    </div>
+    <div class="cam-btns">
+      <button class="sec" onclick="setCam(95,0.72,1.02,0,9,4)">Genel</button>
+      <button class="sec" onclick="setCam(75,1.57,1.18,0,10,18)">Güney Vinçler</button>
+      <button class="sec" onclick="setCam(80,-1.57,1.1,0,10,-10)">Kuzey Cephe</button>
+      <button class="sec" onclick="setCam(105,1.57,0.12,0,0,4)">Üstten Plan</button>
+    </div>
+  </div>
+
+  <script>window.__PLE_BUNDLE__ = {"stages":[{"id":"L2-Z-A-N","level":"L2","zone":"Z-A-N","crane":"CP-W","radius":78.6,"cap_lb":16111,"shores":91,"reshores":28,"res_in":11,"res_out":32,"scaf_h":18.8,"dem_lb":6278,"stab_cap":8000,"verdict":"pass","acts":{"COL":[0,1,1.5,"concrete"],"SCAF":[0,1,0.99,"scaffold"],"SHOR":[1,3,1.35,"formwork"],"RBAR":[3,4,1.35,"rebar"],"POUR":[4,5,0.5,"concrete"],"STRK":[11,12,0.45,"formwork"],"SCST":[12,13,0.49,"scaffold"]}},{"id":"L2-Z-A-S","level":"L2","zone":"Z-A-S","crane":"CP-W","radius":38.5,"cap_lb":38000,"shores":91,"reshores":24,"res_in":73,"res_out":94,"scaf_h":18.8,"dem_lb":6026,"stab_cap":8000,"verdict":"pass","acts":{"COL":[62,63,3.0,"concrete"],"SCAF":[62,63,0.99,"scaffold"],"SHOR":[63,65,1.3,"formwork"],"RBAR":[65,66,1.3,"rebar"],"POUR":[66,67,0.5,"concrete"],"STRK":[73,74,0.43,"formwork"],"SCST":[74,75,0.49,"scaffold"]}},{"id":"L2-Z-B-N","level":"L2","zone":"Z-B-N","crane":"CP-W","radius":81.8,"cap_lb":15013,"shores":130,"reshores":35,"res_in":33,"res_out":54,"scaf_h":18.8,"dem_lb":9512,"stab_cap":12000,"verdict":"pass","acts":{"COL":[21,22,3.0,"concrete"],"SCAF":[21,22,1.5,"scaffold"],"SHOR":[22,24,2.04,"formwork"],"RBAR":[24,26,2.04,"rebar"],"POUR":[26,27,0.5,"concrete"],"STRK":[33,34,0.68,"formwork"],"SCST":[34,35,0.75,"scaffold"]}},{"id":"L2-Z-B-S","level":"L2","zone":"Z-B-S","crane":"CP-W","radius":44.8,"cap_lb":34631,"shores":130,"reshores":30,"res_in":96,"res_out":117,"scaf_h":18.8,"dem_lb":9130,"stab_cap":12000,"verdict":"pass","acts":{"COL":[85,86,3.0,"concrete"],"SCAF":[85,86,1.5,"scaffold"],"SHOR":[86,88,1.96,"formwork"],"RBAR":[88,89,1.96,"rebar"],"POUR":[89,90,0.5,"concrete"],"STRK":[96,97,0.65,"formwork"],"SCST":[97,98,0.75,"scaffold"]}},{"id":"L2-Z-C-N","level":"L2","zone":"Z-C-N","crane":"CP-C","radius":80.9,"cap_lb":15255,"shores":91,"reshores":28,"res_in":11,"res_out":32,"scaf_h":18.8,"dem_lb":6658,"stab_cap":8000,"verdict":"pass","acts":{"COL":[0,1,3.0,"concrete"],"SCAF":[0,1,1.05,"scaffold"],"SHOR":[1,3,1.43,"formwork"],"RBAR":[3,4,1.43,"rebar"],"POUR":[4,5,0.5,"concrete"],"STRK":[11,12,0.48,"formwork"],"SCST":[12,13,0.52,"scaffold"]}},{"id":"L2-Z-C-S","level":"L2","zone":"Z-C-S","crane":"CP-C","radius":43.1,"cap_lb":35815,"shores":91,"reshores":24,"res_in":39,"res_out":60,"scaf_h":18.8,"dem_lb":6392,"stab_cap":8000,"verdict":"pass","acts":{"COL":[28,29,3.0,"concrete"],"SCAF":[28,29,1.05,"scaffold"],"SHOR":[29,31,1.37,"formwork"],"RBAR":[31,32,1.37,"rebar"],"POUR":[32,33,0.5,"concrete"],"STRK":[39,40,0.46,"formwork"],"SCST":[40,41,0.52,"scaffold"]}},{"id":"L2-Z-D-N","level":"L2","zone":"Z-D-N","crane":"CP-C","radius":78.6,"cap_lb":16114,"shores":91,"reshores":28,"res_in":63,"res_out":84,"scaf_h":18.8,"dem_lb":6401,"stab_cap":8000,"verdict":"pass","acts":{"COL":[52,53,1.5,"concrete"],"SCAF":[52,53,1.05,"scaffold"],"SHOR":[53,55,1.43,"formwork"],"RBAR":[55,56,1.43,"rebar"],"POUR":[56,57,0.5,"concrete"],"STRK":[63,64,0.48,"formwork"],"SCST":[64,65,0.52,"scaffold"]}},{"id":"L2-Z-D-S","level":"L2","zone":"Z-D-S","crane":"CP-C","radius":38.5,"cap_lb":38000,"shores":91,"reshores":24,"res_in":174,"res_out":195,"scaf_h":18.8,"dem_lb":6144,"stab_cap":8000,"verdict":"pass","acts":{"COL":[163,164,3.0,"concrete"],"SCAF":[163,164,1.05,"scaffold"],"SHOR":[164,166,1.37,"formwork"],"RBAR":[166,167,1.37,"rebar"],"POUR":[167,168,0.5,"concrete"],"STRK":[174,175,0.46,"formwork"],"SCST":[175,176,0.52,"scaffold"]}},{"id":"L2-Z-E-N","level":"L2","zone":"Z-E-N","crane":"CP-C","radius":81.7,"cap_lb":15050,"shores":91,"reshores":28,"res_in":89,"res_out":113,"scaf_h":18.8,"dem_lb":6830,"stab_cap":8000,"verdict":"pass","acts":{"COL":[81,82,3.0,"concrete"],"SCAF":[81,82,1.05,"scaffold"],"SHOR":[82,84,1.43,"formwork"],"RBAR":[84,85,1.43,"rebar"],"POUR":[85,87,8.29,"concrete"],"STRK":[89,90,0.48,"formwork"],"SCST":[90,91,0.52,"scaffold"]}},{"id":"L2-Z-E-S","level":"L2","zone":"Z-E-S","crane":"CP-C","radius":44.6,"cap_lb":34809,"shores":91,"reshores":24,"res_in":49,"res_out":73,"scaf_h":18.8,"dem_lb":6556,"stab_cap":8000,"verdict":"pass","acts":{"COL":[41,42,3.0,"concrete"],"SCAF":[41,42,1.05,"scaffold"],"SHOR":[42,44,1.37,"formwork"],"RBAR":[44,45,1.37,"rebar"],"POUR":[45,47,7.95,"concrete"],"STRK":[49,50,0.46,"formwork"],"SCST":[50,51,0.52,"scaffold"]}},{"id":"L2-Z-F-N","level":"L2","zone":"Z-F-N","crane":"CP-E","radius":82.3,"cap_lb":14898,"shores":91,"reshores":28,"res_in":28,"res_out":52,"scaf_h":18.8,"dem_lb":6830,"stab_cap":8000,"verdict":"pass","acts":{"COL":[20,21,3.0,"concrete"],"SCAF":[20,21,1.05,"scaffold"],"SHOR":[21,23,1.43,"formwork"],"RBAR":[23,24,1.43,"rebar"],"POUR":[24,26,8.29,"concrete"],"STRK":[28,29,0.48,"formwork"],"SCST":[29,30,0.52,"scaffold"]}},{"id":"L2-Z-F-S","level":"L2","zone":"Z-F-S","crane":"CP-E","radius":45.6,"cap_lb":34080,"shores":91,"reshores":24,"res_in":133,"res_out":157,"scaf_h":18.8,"dem_lb":6556,"stab_cap":8000,"verdict":"pass","acts":{"COL":[125,126,3.0,"concrete"],"SCAF":[125,126,1.05,"scaffold"],"SHOR":[126,128,1.37,"formwork"],"RBAR":[128,129,1.37,"rebar"],"POUR":[129,131,7.95,"concrete"],"STRK":[133,134,0.46,"formwork"],"SCST":[134,135,0.52,"scaffold"]}},{"id":"L2-Z-G-N","level":"L2","zone":"Z-G-N","crane":"CP-E","radius":78.6,"cap_lb":16110,"shores":104,"reshores":35,"res_in":17,"res_out":41,"scaf_h":18.8,"dem_lb":7815,"stab_cap":8000,"verdict":"pass","acts":{"COL":[9,10,3.0,"concrete"],"SCAF":[9,10,1.2,"scaffold"],"SHOR":[10,12,1.64,"formwork"],"RBAR":[12,13,1.64,"rebar"],"POUR":[13,15,9.49,"concrete"],"STRK":[17,18,0.55,"formwork"],"SCST":[18,19,0.6,"scaffold"]}},{"id":"L2-Z-G-S","level":"L2","zone":"Z-G-S","crane":"CP-E","radius":38.5,"cap_lb":38000,"shores":104,"reshores":30,"res_in":9,"res_out":33,"scaf_h":18.8,"dem_lb":7502,"stab_cap":8000,"verdict":"pass","acts":{"COL":[1,2,3.0,"concrete"],"SCAF":[1,2,1.2,"scaffold"],"SHOR":[2,4,1.57,"formwork"],"RBAR":[4,5,1.57,"rebar"],"POUR":[5,7,9.1,"concrete"],"STRK":[9,10,0.52,"formwork"],"SCST":[10,11,0.6,"scaffold"]}},{"id":"L3-Z-A-N","level":"L3","zone":"Z-A-N","crane":"CP-W","radius":78.6,"cap_lb":16111,"shores":91,"reshores":28,"res_in":110,"res_out":131,"scaf_h":35.4,"dem_lb":6035,"stab_cap":8000,"verdict":"pass","acts":{"COL":[99,100,1.5,"concrete"],"SCAF":[99,100,0.99,"scaffold"],"SHOR":[100,102,1.35,"formwork"],"RBAR":[102,103,1.35,"rebar"],"POUR":[103,104,0.5,"concrete"],"STRK":[110,111,0.45,"formwork"],"SCST":[111,112,0.49,"scaffold"]}},{"id":"L3-Z-A-S","level":"L3","zone":"Z-A-S","crane":"CP-W","radius":38.5,"cap_lb":38000,"shores":91,"reshores":24,"res_in":123,"res_out":144,"scaf_h":35.4,"dem_lb":5792,"stab_cap":8000,"verdict":"pass","acts":{"COL":[112,113,3.0,"concrete"],"SCAF":[112,113,0.99,"scaffold"],"SHOR":[113,115,1.3,"formwork"],"RBAR":[115,116,1.3,"rebar"],"POUR":[116,117,0.5,"concrete"],"STRK":[123,124,0.43,"formwork"],"SCST":[124,125,0.49,"scaffold"]}},{"id":"L3-Z-B-N","level":"L3","zone":"Z-B-N","crane":"CP-W","radius":81.8,"cap_lb":15013,"shores":130,"reshores":35,"res_in":109,"res_out":130,"scaf_h":35.4,"dem_lb":9144,"stab_cap":12000,"verdict":"pass","acts":{"COL":[97,98,3.0,"concrete"],"SCAF":[97,98,1.5,"scaffold"],"SHOR":[98,100,2.04,"formwork"],"RBAR":[100,102,2.04,"rebar"],"POUR":[102,103,0.5,"concrete"],"STRK":[109,110,0.68,"formwork"],"SCST":[110,111,0.75,"scaffold"]}},{"id":"L3-Z-B-S","level":"L3","zone":"Z-B-S","crane":"CP-W","radius":44.8,"cap_lb":34631,"shores":130,"reshores":30,"res_in":144,"res_out":165,"scaf_h":35.4,"dem_lb":8777,"stab_cap":12000,"verdict":"pass","acts":{"COL":[133,134,3.0,"concrete"],"SCAF":[133,134,1.5,"scaffold"],"SHOR":[134,136,1.96,"formwork"],"RBAR":[136,137,1.96,"rebar"],"POUR":[137,138,0.5,"concrete"],"STRK":[144,145,0.65,"formwork"],"SCST":[145,146,0.75,"scaffold"]}},{"id":"L3-Z-C-N","level":"L3","zone":"Z-C-N","crane":"CP-C","radius":80.9,"cap_lb":15255,"shores":91,"reshores":28,"res_in":45,"res_out":66,"scaf_h":35.4,"dem_lb":6401,"stab_cap":8000,"verdict":"pass","acts":{"COL":[34,35,3.0,"concrete"],"SCAF":[34,35,1.05,"scaffold"],"SHOR":[35,37,1.43,"formwork"],"RBAR":[37,38,1.43,"rebar"],"POUR":[38,39,0.5,"concrete"],"STRK":[45,46,0.48,"formwork"],"SCST":[46,47,0.52,"scaffold"]}},{"id":"L3-Z-C-S","level":"L3","zone":"Z-C-S","crane":"CP-C","radius":43.1,"cap_lb":35815,"shores":91,"reshores":24,"res_in":76,"res_out":97,"scaf_h":35.4,"dem_lb":6144,"stab_cap":8000,"verdict":"pass","acts":{"COL":[65,66,3.0,"concrete"],"SCAF":[65,66,1.05,"scaffold"],"SHOR":[66,68,1.37,"formwork"],"RBAR":[68,69,1.37,"rebar"],"POUR":[69,70,0.5,"concrete"],"STRK":[76,77,0.46,"formwork"],"SCST":[77,78,0.52,"scaffold"]}},{"id":"L3-Z-D-N","level":"L3","zone":"Z-D-N","crane":"CP-C","radius":78.6,"cap_lb":16114,"shores":91,"reshores":28,"res_in":81,"res_out":102,"scaf_h":35.4,"dem_lb":6401,"stab_cap":8000,"verdict":"pass","acts":{"COL":[70,71,1.5,"concrete"],"SCAF":[70,71,1.05,"scaffold"],"SHOR":[71,73,1.43,"formwork"],"RBAR":[73,74,1.43,"rebar"],"POUR":[74,75,0.5,"concrete"],"STRK":[81,82,0.48,"formwork"],"SCST":[82,83,0.52,"scaffold"]}},{"id":"L3-Z-D-S","level":"L3","zone":"Z-D-S","crane":"CP-C","radius":38.5,"cap_lb":38000,"shores":91,"reshores":24,"res_in":193,"res_out":214,"scaf_h":35.4,"dem_lb":6144,"stab_cap":8000,"verdict":"pass","acts":{"COL":[182,183,3.0,"concrete"],"SCAF":[182,183,1.05,"scaffold"],"SHOR":[183,185,1.37,"formwork"],"RBAR":[185,186,1.37,"rebar"],"POUR":[186,187,0.5,"concrete"],"STRK":[193,194,0.46,"formwork"],"SCST":[194,195,0.52,"scaffold"]}},{"id":"L3-Z-E-N","level":"L3","zone":"Z-E-N","crane":"CP-C","radius":81.7,"cap_lb":15050,"shores":91,"reshores":28,"res_in":145,"res_out":169,"scaf_h":35.4,"dem_lb":6830,"stab_cap":8000,"verdict":"pass","acts":{"COL":[137,138,3.0,"concrete"],"SCAF":[137,138,1.05,"scaffold"],"SHOR":[138,140,1.43,"formwork"],"RBAR":[140,141,1.43,"rebar"],"POUR":[141,143,8.29,"concrete"],"STRK":[145,146,0.48,"formwork"],"SCST":[146,147,0.52,"scaffold"]}},{"id":"L3-Z-E-S","level":"L3","zone":"Z-E-S","crane":"CP-C","radius":44.6,"cap_lb":34809,"shores":91,"reshores":24,"res_in":180,"res_out":204,"scaf_h":35.4,"dem_lb":6556,"stab_cap":8000,"verdict":"pass","acts":{"COL":[172,173,3.0,"concrete"],"SCAF":[172,173,1.05,"scaffold"],"SHOR":[173,175,1.37,"formwork"],"RBAR":[175,176,1.37,"rebar"],"POUR":[176,178,7.95,"concrete"],"STRK":[180,181,0.46,"formwork"],"SCST":[181,182,0.52,"scaffold"]}},{"id":"L3-Z-F-N","level":"L3","zone":"Z-F-N","crane":"CP-E","radius":82.3,"cap_lb":14898,"shores":91,"reshores":28,"res_in":128,"res_out":152,"scaf_h":35.4,"dem_lb":6830,"stab_cap":8000,"verdict":"pass","acts":{"COL":[120,121,3.0,"concrete"],"SCAF":[120,121,1.05,"scaffold"],"SHOR":[121,123,1.43,"formwork"],"RBAR":[123,124,1.43,"rebar"],"POUR":[124,126,8.29,"concrete"],"STRK":[128,129,0.48,"formwork"],"SCST":[129,130,0.52,"scaffold"]}},{"id":"L3-Z-F-S","level":"L3","zone":"Z-F-S","crane":"CP-E","radius":45.6,"cap_lb":34080,"shores":91,"reshores":24,"res_in":179,"res_out":203,"scaf_h":35.4,"dem_lb":6556,"stab_cap":8000,"verdict":"pass","acts":{"COL":[171,172,3.0,"concrete"],"SCAF":[171,172,1.05,"scaffold"],"SHOR":[172,174,1.37,"formwork"],"RBAR":[174,175,1.37,"rebar"],"POUR":[175,177,7.95,"concrete"],"STRK":[179,180,0.46,"formwork"],"SCST":[180,181,0.52,"scaffold"]}},{"id":"L3-Z-G-N","level":"L3","zone":"Z-G-N","crane":"CP-E","radius":78.6,"cap_lb":16110,"shores":104,"reshores":35,"res_in":152,"res_out":176,"scaf_h":35.4,"dem_lb":7815,"stab_cap":8000,"verdict":"pass","acts":{"COL":[144,145,3.0,"concrete"],"SCAF":[144,145,1.2,"scaffold"],"SHOR":[145,147,1.64,"formwork"],"RBAR":[147,148,1.64,"rebar"],"POUR":[148,150,9.49,"concrete"],"STRK":[152,153,0.55,"formwork"],"SCST":[153,154,0.6,"scaffold"]}},{"id":"L3-Z-G-S","level":"L3","zone":"Z-G-S","crane":"CP-E","radius":38.5,"cap_lb":38000,"shores":104,"reshores":30,"res_in":19,"res_out":43,"scaf_h":35.4,"dem_lb":7502,"stab_cap":8000,"verdict":"pass","acts":{"COL":[11,12,3.0,"concrete"],"SCAF":[11,12,1.2,"scaffold"],"SHOR":[12,14,1.57,"formwork"],"RBAR":[14,15,1.57,"rebar"],"POUR":[15,17,9.1,"concrete"],"STRK":[19,20,0.52,"formwork"],"SCST":[20,21,0.6,"scaffold"]}},{"id":"L4-Z-A-N","level":"L4","zone":"Z-A-N","crane":"CP-W","radius":78.6,"cap_lb":16111,"shores":91,"reshores":28,"res_in":238,"res_out":259,"scaf_h":52.1,"dem_lb":6035,"stab_cap":8000,"verdict":"pass","acts":{"COL":[227,228,1.5,"concrete"],"SCAF":[227,228,0.99,"scaffold"],"SHOR":[228,230,1.35,"formwork"],"RBAR":[230,231,1.35,"rebar"],"POUR":[231,232,0.5,"concrete"],"STRK":[238,239,0.45,"formwork"],"SCST":[239,240,0.49,"scaffold"]}},{"id":"L4-Z-A-S","level":"L4","zone":"Z-A-S","crane":"CP-W","radius":38.5,"cap_lb":38000,"shores":91,"reshores":24,"res_in":242,"res_out":263,"scaf_h":52.1,"dem_lb":5792,"stab_cap":8000,"verdict":"pass","acts":{"COL":[231,232,3.0,"concrete"],"SCAF":[231,232,0.99,"scaffold"],"SHOR":[232,234,1.3,"formwork"],"RBAR":[234,235,1.3,"rebar"],"POUR":[235,236,0.5,"concrete"],"STRK":[242,243,0.43,"formwork"],"SCST":[243,244,0.49,"scaffold"]}},{"id":"L4-Z-B-N","level":"L4","zone":"Z-B-N","crane":"CP-W","radius":81.8,"cap_lb":15013,"shores":130,"reshores":35,"res_in":162,"res_out":183,"scaf_h":52.1,"dem_lb":9144,"stab_cap":12000,"verdict":"pass","acts":{"COL":[150,151,3.0,"concrete"],"SCAF":[150,151,1.5,"scaffold"],"SHOR":[151,153,2.04,"formwork"],"RBAR":[153,155,2.04,"rebar"],"POUR":[155,156,0.5,"concrete"],"STRK":[162,163,0.68,"formwork"],"SCST":[163,164,0.75,"scaffold"]}},{"id":"L4-Z-B-S","level":"L4","zone":"Z-B-S","crane":"CP-W","radius":44.8,"cap_lb":34631,"shores":130,"reshores":30,"res_in":163,"res_out":184,"scaf_h":52.1,"dem_lb":8777,"stab_cap":12000,"verdict":"pass","acts":{"COL":[152,153,3.0,"concrete"],"SCAF":[152,153,1.5,"scaffold"],"SHOR":[153,155,1.96,"formwork"],"RBAR":[155,156,1.96,"rebar"],"POUR":[156,157,0.5,"concrete"],"STRK":[163,164,0.65,"formwork"],"SCST":[164,165,0.75,"scaffold"]}},{"id":"L4-Z-C-N","level":"L4","zone":"Z-C-N","crane":"CP-C","radius":80.9,"cap_lb":15255,"shores":91,"reshores":28,"res_in":60,"res_out":81,"scaf_h":52.1,"dem_lb":6401,"stab_cap":8000,"verdict":"pass","acts":{"COL":[49,50,3.0,"concrete"],"SCAF":[49,50,1.05,"scaffold"],"SHOR":[50,52,1.43,"formwork"],"RBAR":[52,53,1.43,"rebar"],"POUR":[53,54,0.5,"concrete"],"STRK":[60,61,0.48,"formwork"],"SCST":[61,62,0.52,"scaffold"]}},{"id":"L4-Z-C-S","level":"L4","zone":"Z-C-S","crane":"CP-C","radius":43.1,"cap_lb":35815,"shores":91,"reshores":24,"res_in":103,"res_out":124,"scaf_h":52.1,"dem_lb":6144,"stab_cap":8000,"verdict":"pass","acts":{"COL":[92,93,3.0,"concrete"],"SCAF":[92,93,1.05,"scaffold"],"SHOR":[93,95,1.37,"formwork"],"RBAR":[95,96,1.37,"rebar"],"POUR":[96,97,0.5,"concrete"],"STRK":[103,104,0.46,"formwork"],"SCST":[104,105,0.52,"scaffold"]}},{"id":"L4-Z-D-N","level":"L4","zone":"Z-D-N","crane":"CP-C","radius":78.6,"cap_lb":16114,"shores":91,"reshores":28,"res_in":124,"res_out":145,"scaf_h":52.1,"dem_lb":6401,"stab_cap":8000,"verdict":"pass","acts":{"COL":[113,114,1.5,"concrete"],"SCAF":[113,114,1.05,"scaffold"],"SHOR":[114,116,1.43,"formwork"],"RBAR":[116,117,1.43,"rebar"],"POUR":[117,118,0.5,"concrete"],"STRK":[124,125,0.48,"formwork"],"SCST":[125,126,0.52,"scaffold"]}},{"id":"L4-Z-D-S","level":"L4","zone":"Z-D-S","crane":"CP-C","radius":38.5,"cap_lb":38000,"shores":91,"reshores":24,"res_in":241,"res_out":262,"scaf_h":52.1,"dem_lb":6144,"stab_cap":8000,"verdict":"pass","acts":{"COL":[230,231,3.0,"concrete"],"SCAF":[230,231,1.05,"scaffold"],"SHOR":[231,233,1.37,"formwork"],"RBAR":[233,234,1.37,"rebar"],"POUR":[234,235,0.5,"concrete"],"STRK":[241,242,0.46,"formwork"],"SCST":[242,243,0.52,"scaffold"]}},{"id":"L4-Z-E-N","level":"L4","zone":"Z-E-N","crane":"CP-C","radius":81.7,"cap_lb":15050,"shores":91,"reshores":28,"res_in":206,"res_out":230,"scaf_h":52.1,"dem_lb":6830,"stab_cap":8000,"verdict":"pass","acts":{"COL":[198,199,3.0,"concrete"],"SCAF":[198,199,1.05,"scaffold"],"SHOR":[199,201,1.43,"formwork"],"RBAR":[201,202,1.43,"rebar"],"POUR":[202,204,8.29,"concrete"],"STRK":[206,207,0.48,"formwork"],"SCST":[207,208,0.52,"scaffold"]}},{"id":"L4-Z-E-S","level":"L4","zone":"Z-E-S","crane":"CP-C","radius":44.6,"cap_lb":34809,"shores":91,"reshores":24,"res_in":224,"res_out":248,"scaf_h":52.1,"dem_lb":6556,"stab_cap":8000,"verdict":"pass","acts":{"COL":[216,217,3.0,"concrete"],"SCAF":[216,217,1.05,"scaffold"],"SHOR":[217,219,1.37,"formwork"],"RBAR":[219,220,1.37,"rebar"],"POUR":[220,222,7.95,"concrete"],"STRK":[224,225,0.46,"formwork"],"SCST":[225,226,0.52,"scaffold"]}},{"id":"L4-Z-F-N","level":"L4","zone":"Z-F-N","crane":"CP-E","radius":82.3,"cap_lb":14898,"shores":91,"reshores":28,"res_in":248,"res_out":272,"scaf_h":52.1,"dem_lb":6830,"stab_cap":8000,"verdict":"pass","acts":{"COL":[240,241,3.0,"concrete"],"SCAF":[240,241,1.05,"scaffold"],"SHOR":[241,243,1.43,"formwork"],"RBAR":[243,244,1.43,"rebar"],"POUR":[244,246,8.29,"concrete"],"STRK":[248,249,0.48,"formwork"],"SCST":[249,250,0.52,"scaffold"]}},{"id":"L4-Z-F-S","level":"L4","zone":"Z-F-S","crane":"CP-E","radius":45.6,"cap_lb":34080,"shores":91,"reshores":24,"res_in":215,"res_out":239,"scaf_h":52.1,"dem_lb":6556,"stab_cap":8000,"verdict":"pass","acts":{"COL":[207,208,3.0,"concrete"],"SCAF":[207,208,1.05,"scaffold"],"SHOR":[208,210,1.37,"formwork"],"RBAR":[210,211,1.37,"rebar"],"POUR":[211,213,7.95,"concrete"],"STRK":[215,216,0.46,"formwork"],"SCST":[216,217,0.52,"scaffold"]}},{"id":"L4-Z-G-N","level":"L4","zone":"Z-G-N","crane":"CP-E","radius":78.6,"cap_lb":16110,"shores":104,"reshores":35,"res_in":196,"res_out":220,"scaf_h":52.1,"dem_lb":7815,"stab_cap":8000,"verdict":"pass","acts":{"COL":[188,189,3.0,"concrete"],"SCAF":[188,189,1.2,"scaffold"],"SHOR":[189,191,1.64,"formwork"],"RBAR":[191,192,1.64,"rebar"],"POUR":[192,194,9.49,"concrete"],"STRK":[196,197,0.55,"formwork"],"SCST":[197,198,0.6,"scaffold"]}},{"id":"L4-Z-G-S","level":"L4","zone":"Z-G-S","crane":"CP-E","radius":38.5,"cap_lb":38000,"shores":104,"reshores":30,"res_in":51,"res_out":75,"scaf_h":52.1,"dem_lb":7502,"stab_cap":8000,"verdict":"pass","acts":{"COL":[43,44,3.0,"concrete"],"SCAF":[43,44,1.2,"scaffold"],"SHOR":[44,46,1.57,"formwork"],"RBAR":[46,47,1.57,"rebar"],"POUR":[47,49,9.1,"concrete"],"STRK":[51,52,0.52,"formwork"],"SCST":[52,53,0.6,"scaffold"]}}],"max_day":250};</script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    const BUNDLE = window.__PLE_BUNDLE__;
+    const MAX_DAY = BUNDLE.max_day || 250;
+
+    // --- Sahne, Gökyüzü, Güneş & Gölgeler ---
+    const cv = document.getElementById('c');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9ec5e6);
+    scene.fog = new THREE.FogExp2(0x9ec5e6, 0.0032);
+
+    const camera = new THREE.PerspectiveCamera(46, innerWidth / (innerHeight - 78), 0.5, 1200);
+    const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(innerWidth, innerHeight - 78);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x475569, 0.72);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xfffbeb, 1.15);
+    sun.position.set(55, 95, 65);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -80; sun.shadow.camera.right = 80;
+    sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
+    sun.shadow.camera.near = 10; sun.shadow.camera.far = 250;
+    scene.add(sun);
+
+    // --- Kamera Kontrolleri (Orbit + Pan + Zoom) ---
+    let camR = 95, camTh = 0.72, camPh = 1.02;
+    const tgt = new THREE.Vector3(0, 9, 4);
+    function updCam() {
+      camera.position.set(
+        tgt.x + camR * Math.sin(camPh) * Math.cos(camTh),
+        tgt.y + camR * Math.cos(camPh),
+        tgt.z + camR * Math.sin(camPh) * Math.sin(camTh)
+      );
+      camera.lookAt(tgt);
+    }
+    window.setCam = (r, th, ph, tx, ty, tz) => {
+      camR = r; camTh = th; camPh = ph; tgt.set(tx, ty, tz); updCam();
+    };
+    let dragMode = 0, lx = 0, ly = 0, downPos = [0, 0];
+    cv.addEventListener('contextmenu', e => e.preventDefault());
+    cv.addEventListener('mousedown', e => {
+      dragMode = (e.button === 2 || e.shiftKey) ? 2 : 1;
+      lx = e.clientX; ly = e.clientY; downPos = [e.clientX, e.clientY];
+    });
+    addEventListener('mouseup', e => {
+      if (dragMode === 1 && Math.hypot(e.clientX - downPos[0], e.clientY - downPos[1]) < 4) onPick(e);
+      dragMode = 0;
+    });
+    addEventListener('mousemove', e => {
+      if (!dragMode) return;
+      const dx = e.clientX - lx, dy = e.clientY - ly;
+      lx = e.clientX; ly = e.clientY;
+      if (dragMode === 1) {
+        camTh -= dx * 0.008;
+        camPh = Math.max(0.08, Math.min(Math.PI * 0.48, camPh - dy * 0.008));
+      } else {
+        const right = new THREE.Vector3().crossVectors(camera.getWorldDirection(new THREE.Vector3()), new THREE.Vector3(0,1,0)).normalize();
+        tgt.addScaledVector(right, -dx * 0.08);
+        tgt.y = Math.max(0, tgt.y + dy * 0.08);
+      }
+      updCam();
+    });
+    cv.addEventListener('wheel', e => {
+      e.preventDefault();
+      camR = Math.max(18, Math.min(220, camR + e.deltaY * 0.05));
+      updCam();
+    }, { passive: false });
+    updCam();
+
+    // --- Şantiye Zemini, Yol, Malzeme Depoları & Mevcut L1 Binası ---
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(360, 260), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95 }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(116, 0.16, 68), new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9 }));
+    pad.position.set(0, 0.08, 6); pad.receiveShadow = true; scene.add(pad);
+
+    // Güney şantiye yolu
+    const road = new THREE.Mesh(new THREE.BoxGeometry(130, 0.12, 10), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 }));
+    road.position.set(0, 0.07, 33); road.receiveShadow = true; scene.add(road);
+
+    // Çevre güvenlik çiti
+    const fenceMat = new THREE.MeshStandardMaterial({ color: 0xeab308 });
+    [[-58,6,0.2,68],[58,6,0.2,68],[0,-28,116,0.2],[0,40,116,0.2]].forEach(([x,z,w,d]) => {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(w, 1.4, d), fenceMat);
+      f.position.set(x, 0.7, z); scene.add(f);
+    });
+
+    // Malzeme Depolama Alanları (Güney ön sahada, her vincin önünde gerçek istifler)
+    const stagingCoords = { 'CP-W': [-27, 25], 'CP-C': [0, 25], 'CP-E': [27, 25] };
+    Object.values(stagingCoords).forEach(([sx, sz]) => {
+      const yard = new THREE.Mesh(new THREE.BoxGeometry(11, 0.14, 6), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+      yard.position.set(sx, 0.15, sz); yard.receiveShadow = true; scene.add(yard);
+      // Demir donatı demetleri
+      const reb = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.7, 1.4), new THREE.MeshStandardMaterial({ color: 0x991b1b, metalness: 0.5 }));
+      reb.position.set(sx - 3, 0.55, sz - 1); reb.castShadow = true; scene.add(reb);
+      // Kalıp / ahşap istifi
+      const frm = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.0, 2.0), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
+      frm.position.set(sx + 0.5, 0.7, sz - 0.8); frm.castShadow = true; scene.add(frm);
+      // Beton kovası / pompa istasyonu
+      const mix = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.7, 1.8, 12), new THREE.MeshStandardMaterial({ color: 0x0ea5e9 }));
+      mix.position.set(sx + 3.6, 1.1, sz - 0.8); mix.castShadow = true; scene.add(mix);
+    });
+
+    // Grid düzeni: 7 aks (A..G) x 2 sıra (N: z=-6.5, S: z=+6.5), her aks aralığı 11m, kat yüksekliği 4.4m
+    const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+    const BAY_W = 10.6, BAY_D = 11.2, FLOOR_H = 4.4, L2_BASE_Y = 4.6;
+    const LEVEL_IDX = { L2: 0, L3: 1, L4: 2 };
+
+    // Şantiye Zemin Etiketleri (A..G aksları ve Kuzey/Güney)
+    function makeFloorLabel(text, x, z, bg = '#1e293b', fg = '#f8fafc') {
+      const cvs = document.createElement('canvas'); cvs.width = 256; cvs.height = 128;
+      const ctx = cvs.getContext('2d');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, 256, 128);
+      ctx.strokeStyle = '#64748b'; ctx.lineWidth = 6; ctx.strokeRect(4, 4, 248, 120);
+      ctx.fillStyle = fg; ctx.font = 'bold 64px Segoe UI, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 128, 66);
+      const tex = new THREE.CanvasTexture(cvs);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.1), new THREE.MeshBasicMaterial({ map: tex }));
+      m.rotation.x = -Math.PI / 2; m.position.set(x, 0.18, z); scene.add(m);
+    }
+    LETTERS.forEach((L, i) => makeFloorLabel('AKS ' + L, (i - 3) * BAY_W, -15.5));
+    makeFloorLabel('CP-W', -27, 29.2, '#78350f', '#fde68a');
+    makeFloorLabel('CP-C', 0, 29.2, '#78350f', '#fde68a');
+    makeFloorLabel('CP-E', 27, 29.2, '#78350f', '#fde68a');
+
+    // Mevcut L1 (Zemin Kat — Kullanımda olan bina tabanı)
+    const l1Group = new THREE.Group();
+    const l1Slab = new THREE.Mesh(new THREE.BoxGeometry(7 * BAY_W + 1.2, 0.45, 2 * BAY_D + 1.2), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 }));
+    l1Slab.position.set(0, L2_BASE_Y - 0.22, 0); l1Slab.castShadow = true; l1Slab.receiveShadow = true; l1Group.add(l1Slab);
+    const l1Core = new THREE.Mesh(new THREE.BoxGeometry(7 * BAY_W - 0.2, L2_BASE_Y - 0.5, 2 * BAY_D - 0.2), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 }));
+    l1Core.position.set(0, (L2_BASE_Y - 0.5) / 2, 0); l1Core.castShadow = true; l1Core.receiveShadow = true; l1Group.add(l1Core);
+    // L1 çevre cam cephe şeridi
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.4, roughness: 0.2, transparent: true, opacity: 0.45 });
+    const l1Glass = new THREE.Mesh(new THREE.BoxGeometry(7 * BAY_W + 0.1, L2_BASE_Y - 1.2, 2 * BAY_D + 0.1), glassMat);
+    l1Glass.position.set(0, (L2_BASE_Y - 0.4) / 2, 0); l1Group.add(l1Glass);
+    scene.add(l1Group);
+
+    // Merdiven/Asansör Çekirdeği (Merkez D aksında yükselen betonarme çekirdek)
+    const stairCore = new THREE.Mesh(new THREE.BoxGeometry(3.6, L2_BASE_Y + 3 * FLOOR_H + 1.2, 4.2), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 }));
+    stairCore.position.set(0, (L2_BASE_Y + 3 * FLOOR_H + 1.2) / 2, -0.5);
+    stairCore.castShadow = true; stairCore.receiveShadow = true; scene.add(stairCore);
+
+    // --- 42 Zone-Lift 3D Yapı Elemanlarını Oluştur ---
+    const colMatCured = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
+    const colMatActive = new THREE.MeshStandardMaterial({ color: 0x60a5fa, emissive: 0x1d4ed8, emissiveIntensity: 0.35 });
+    const slabMatWet = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.15 });
+    const slabMatCured = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85 });
+    const rebarMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.6, roughness: 0.4 });
+    const formMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 });
+    const shoreMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.4 });
+    const reshoreMat = new THREE.MeshStandardMaterial({ color: 0xf97316, metalness: 0.3 });
+    const scafMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5 });
+    const plankMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.9 });
+    const braceMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, metalness: 0.5 });
+
+    const stageObjs = [];
+    const pickTargets = [];
+
+    function zoneCoords(zone) {
+      const parts = zone.split('-'); // Z-A-N
+      const li = LETTERS.indexOf(parts[1]);
+      const isS = parts[2] === 'S';
+      return { x: (li - 3) * BAY_W, z: isS ? BAY_D / 2 : -BAY_D / 2, isS };
+    }
+
+    BUNDLE.stages.forEach(st => {
+      const { x, z, isS } = zoneCoords(st.zone);
+      const lvl = LEVEL_IDX[st.level];
+      const baseY = L2_BASE_Y + lvl * FLOOR_H;
+      const topY = baseY + FLOOR_H;
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+
+      // 1) 4 Köşe Kolonu (COL sırasında aşağıdan yukarı büyür, sonra kalıcı kalır)
+      const cols = [];
+      const colH = FLOOR_H - 0.32;
+      [[-BAY_W / 2 + 0.4, -BAY_D / 2 + 0.4], [BAY_W / 2 - 0.4, -BAY_D / 2 + 0.4],
+       [-BAY_W / 2 + 0.4, BAY_D / 2 - 0.4], [BAY_W / 2 - 0.4, BAY_D / 2 - 0.4]].forEach(([cx, cz]) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.65, colH, 0.65), colMatCured.clone());
+        m.position.set(cx, baseY + colH / 2, cz);
+        m.castShadow = true; m.receiveShadow = true; m.visible = false;
+        g.add(m); cols.push(m);
+      });
+
+      // 2) Geçici Çapraz Rüzgar/Stabilite Bağları (temporary_bracing)
+      const braceG = new THREE.Group();
+      [-1, 1].forEach(dir => {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.12, Math.hypot(BAY_W - 1, colH), 0.12), braceMat);
+        b.position.set(0, baseY + colH / 2, isS ? BAY_D / 2 - 0.4 : -BAY_D / 2 + 0.4);
+        b.rotation.z = dir * Math.atan2(BAY_W - 1, colH);
+        braceG.add(b);
+      });
+      braceG.visible = false; g.add(braceG);
+
+      // 3) SP-16 Steel Shoring Dikmeleri + Döşeme Kalıbı (SHOR..STRK)
+      const shoreG = new THREE.Group();
+      for (let px = -3.6; px <= 3.6; px += 2.4) {
+        for (let pz = -3.6; pz <= 3.6; pz += 2.4) {
+          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, colH - 0.15, 6), shoreMat);
+          p.position.set(px, baseY + (colH - 0.15) / 2, pz);
+          shoreG.add(p);
+        }
+      }
+      const deckForm = new THREE.Mesh(new THREE.BoxGeometry(BAY_W - 0.3, 0.12, BAY_D - 0.3), formMat);
+      deckForm.position.set(0, topY - 0.36, 0);
+      shoreG.add(deckForm);
+      shoreG.visible = false; g.add(shoreG);
+
+      // 4) RS-16 Reshore Dikmeleri (STRK sonrası 28 gün kür boyunca kalır: res_in..res_out)
+      const reshoreG = new THREE.Group();
+      for (let px = -3.2; px <= 3.2; px += 3.2) {
+        for (let pz = -3.2; pz <= 3.2; pz += 3.2) {
+          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, colH, 6), reshoreMat);
+          p.position.set(px, baseY + colH / 2, pz);
+          reshoreG.add(p);
+        }
+      }
+      reshoreG.visible = false; g.add(reshoreG);
+
+      // 5) Dış Cephe İskelesi SF-3 (SCAF..SCST)
+      const scafG = new THREE.Group();
+      const ez = isS ? BAY_D / 2 + 0.75 : -BAY_D / 2 - 0.75;
+      for (let sx = -4.2; sx <= 4.2; sx += 2.1) {
+        const post1 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, FLOOR_H + 0.9, 6), scafMat);
+        post1.position.set(sx, baseY + (FLOOR_H + 0.9) / 2, ez);
+        const post2 = post1.clone(); post2.position.z = ez + (isS ? 0.9 : -0.9);
+        scafG.add(post1, post2);
+      }
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(BAY_W - 0.6, 0.08, 0.9), plankMat);
+      plank.position.set(0, topY - 0.2, ez + (isS ? 0.45 : -0.45));
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(BAY_W - 0.6, 0.06, 0.06), fenceMat);
+      rail.position.set(0, topY + 0.85, ez + (isS ? 0.9 : -0.9));
+      scafG.add(plank, rail);
+      scafG.visible = false; g.add(scafG);
+
+      // 6) Demir Donatı Ağı (RBAR)
+      const rebarG = new THREE.Group();
+      for (let rx = -4.4; rx <= 4.4; rx += 1.1) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, BAY_D - 0.6), rebarMat);
+        bar.position.set(rx, topY - 0.22, 0); rebarG.add(bar);
+      }
+      for (let rz = -4.4; rz <= 4.4; rz += 1.1) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(BAY_W - 0.6, 0.07, 0.07), rebarMat);
+        bar.position.set(0, topY - 0.17, rz); rebarG.add(bar);
+      }
+      rebarG.visible = false; g.add(rebarG);
+
+      // 7) Beton Döşeme (POUR sırasında dökülür, sonra kürlenip kalıcı kalır)
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(BAY_W - 0.1, 0.34, BAY_D - 0.1), slabMatCured.clone());
+      slab.position.set(0, topY - 0.17, 0);
+      slab.castShadow = true; slab.receiveShadow = true; slab.visible = false;
+      slab.userData.stage = st;
+      g.add(slab); pickTargets.push(slab);
+
+      // Tıklanabilir görünmez seçim kutusu (inşa edilmeden önce de seçilebilsin)
+      const hit = new THREE.Mesh(
+        new THREE.BoxGeometry(BAY_W - 0.4, FLOOR_H - 0.4, BAY_D - 0.4),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hit.position.set(0, baseY + FLOOR_H / 2, 0);
+      hit.userData.stage = st;
+      g.add(hit); pickTargets.push(hit);
+
+      scene.add(g);
+      stageObjs.push({
+        st, x, z, baseY, topY, colH,
+        cols, braceG, shoreG, reshoreG, scafG, rebarG, slab
+      });
+    });
+
+    // --- 3 Gerçekçi Kule Vinç (CP-W, CP-C, CP-E) ---
+    const CRANE_DEFS = [
+      { id: 'CP-W', x: -27, z: 18.5, h: 31 },
+      { id: 'CP-C', x: 0,   z: 18.5, h: 34 },
+      { id: 'CP-E', x: 27,  z: 18.5, h: 31 },
+    ];
+    const cranes = {};
+    const PAYLOAD_COLS = { COL: 0x60a5fa, SCAF: 0x94a3b8, SHOR: 0xd97706, RBAR: 0xdc2626, POUR: 0x0ea5e9, STRK: 0xa855f7, SCST: 0x64748b };
+
+    CRANE_DEFS.forEach(cd => {
+      const root = new THREE.Group();
+      root.position.set(cd.x, 0, cd.z);
+      const yellow = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.35 });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6, metalness: 0.5 });
+      const steel = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6 });
+
+      // Beton temel kaidesi
+      const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.2, 3.6), colMatCured);
+      base.position.y = 0.6; base.castShadow = true; base.receiveShadow = true; root.add(base);
+
+      // Kafes kule direği (4 köşe dikme + yatay/çapraz bağlantılar)
+      for (const cx of [-0.65, 0.65]) for (const cz of [-0.65, 0.65]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, cd.h, 0.16), yellow);
+        leg.position.set(cx, cd.h / 2 + 1, cz); leg.castShadow = true; root.add(leg);
+      }
+      for (let y = 3; y < cd.h; y += 3) {
+        const ring = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.12, 1.45), yellow);
+        ring.position.y = y; root.add(ring);
+      }
+
+      // Döner Üst Yapı (Jib + Counter-jib + Kabin + Kedi + Kanca)
+      const slew = new THREE.Group();
+      slew.position.y = cd.h + 1;
+
+      // Operatör kabini
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.8, 1.3), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+      cab.position.set(0.8, 0.6, 1.1); slew.add(cab);
+
+      // Kule başı (Cathead apex)
+      const apex = new THREE.Mesh(new THREE.ConeGeometry(0.9, 5.2, 4), yellow);
+      apex.rotation.y = Math.PI / 4; apex.position.y = 3.2; slew.add(apex);
+
+      // Ana Bom (Jib - 34m uzunluk, X+ yönünde)
+      const boom = new THREE.Mesh(new THREE.BoxGeometry(34, 0.9, 0.9), yellow);
+      boom.position.set(15.5, 0.8, 0); boom.castShadow = true; slew.add(boom);
+
+      // Arka Bom (Counter-jib) + Beton karşı ağırlıklar
+      const cboom = new THREE.Mesh(new THREE.BoxGeometry(10, 0.8, 1.1), yellow);
+      cboom.position.set(-5.5, 0.8, 0); slew.add(cboom);
+      const cw = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.0, 2.0), colMatCured);
+      cw.position.set(-9.2, 0.5, 0); cw.castShadow = true; slew.add(cw);
+
+      // Gergi halatları (Pendant cables): tepe (0,5.8,0) -> ön bom (22,1.2,0) ve arka bom (-8.5,1.2,0)
+      const pend1 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 22.5, 5), dark);
+      pend1.position.set(11, 3.5, 0); pend1.rotation.z = -1.367; slew.add(pend1);
+      const pend2 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 9.6, 5), dark);
+      pend2.position.set(-4.25, 3.5, 0); pend2.rotation.z = 1.07; slew.add(pend2);
+
+      // Yürüyen Kedi (Trolley) + Halat + Kanca + Yük
+      const trolley = new THREE.Group();
+      trolley.position.set(10, 0.25, 0);
+      const tBox = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 1.1), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+      trolley.add(tBox);
+
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6), dark);
+      trolley.add(cable);
+
+      const hookGrp = new THREE.Group();
+      const hookBlk = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 0.45), steel);
+      hookGrp.add(hookBlk);
+
+      const payload = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.85, 1.5), new THREE.MeshStandardMaterial({ color: 0x0ea5e9 }));
+      payload.position.y = -0.9; payload.castShadow = true; payload.visible = false;
+      hookGrp.add(payload);
+      trolley.add(hookGrp);
+
+      slew.add(trolley);
+      root.add(slew);
+      scene.add(root);
+
+      const stg = stagingCoords[cd.id];
+      cranes[cd.id] = {
+        id: cd.id, x: cd.x, z: cd.z, topY: cd.h + 1,
+        slew, trolley, cable, hookGrp, payload,
+        staging: { x: stg[0], z: stg[1], y: 1.5 },
+        phase: Math.random() * 6.28
+      };
+    });
+
+    // --- Etkileşim: Bölge Seçici (Raycaster) ---
+    const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+    let selectedStage = null;
+    function onPick(e) {
+      const rect = cv.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(pickTargets, false);
+      if (hits.length) {
+        selectedStage = hits[0].object.userData.stage;
+        renderInspector();
+      }
+    }
+    function renderInspector() {
+      const el = document.getElementById('insp');
+      if (!selectedStage) return;
+      const s = selectedStage;
+      const actNames = Object.entries(s.acts)
+        .filter(([, a]) => day >= a[0] && day <= a[1])
+        .map(([k]) => k).join(', ') || 'Aktif iş yok';
+      el.innerHTML =
+        `<b>${s.id}</b> (${s.crane} • Yarıçap ${s.radius} ft • Kap. ${s.cap_lb.toLocaleString()} lb)<br>` +
+        `Aktif: <b>${actNames}</b><br>` +
+        `SP-16 Dikme: ${s.shores} adet | RS-16 Reshore: ${s.reshores} (Gün ${s.res_in}–${s.res_out})<br>` +
+        `İskele Yükseklik: ${s.scaf_h} ft<br>` +
+        `Stabilite: ${s.dem_lb.toLocaleString()} / ${s.stab_cap.toLocaleString()} lb → <b style="color:#34d399">${s.verdict.toUpperCase()}</b>`;
+    }
+
+    // --- Zaman ve Fiziksel İnşaat Güncelleme ---
+    let day = 0, playing = false, speed = 2.0;
+    const BADGE_BG = { COL:'#60a5fa', SCAF:'#94a3b8', SHOR:'#eab308', RBAR:'#ef4444', POUR:'#38bdf8', STRK:'#a855f7', SCST:'#64748b' };
+
+    function updateScene(dt) {
+      document.getElementById('dayNum').textContent = Math.floor(day);
+      document.getElementById('scrub').value = day;
+
+      const activeTrades = [];
+      const craneTargets = { 'CP-W': null, 'CP-C': null, 'CP-E': null };
+      let totalActs = 0, doneActs = 0;
+
+      stageObjs.forEach(o => {
+        const a = o.st.acts;
+        Object.values(a).forEach(v => {
+          totalActs++;
+          if (day >= v[1]) doneActs++;
+          else if (day >= v[0]) doneActs += (day - v[0]) / Math.max(1, v[1] - v[0]);
+        });
+
+        // Aktif aktiviteleri topla
+        let anyActive = false;
+        Object.entries(a).forEach(([type, v]) => {
+          if (day >= v[0] && day <= v[1]) {
+            anyActive = true;
+            activeTrades.push({ id: o.st.id, type, crew: v[3], crane: o.st.crane });
+            if (!craneTargets[o.st.crane] || type === 'POUR' || type === 'RBAR' || type === 'COL') {
+              craneTargets[o.st.crane] = { x: o.x, z: o.z, y: o.topY, type, id: o.st.id };
+            }
+          }
+        });
+
+        // 1) Kolonlar (COL start..fin boyunca büyür, fin sonrası kalıcı)
+        const col = a.COL;
+        if (col && day >= col[0]) {
+          const p = Math.min(1, (day - col[0]) / Math.max(0.5, col[1] - col[0]));
+          const active = day <= col[1];
+          o.cols.forEach(m => {
+            m.visible = true;
+            m.scale.y = Math.max(0.05, p);
+            m.position.y = o.baseY + (o.colH * m.scale.y) / 2;
+            m.material = active ? colMatActive : colMatCured;
+          });
+        } else {
+          o.cols.forEach(m => m.visible = false);
+        }
+
+        // 2) İskele (SCAF başlangıcından SCST bitişine kadar)
+        const scaf = a.SCAF, scst = a.SCST;
+        o.scafG.visible = !!(scaf && day >= scaf[0] && (!scst || day < scst[1]));
+
+        // 3) Kalıp & SP-16 Shoring (SHOR başlangıcından STRK bitişine kadar)
+        const shor = a.SHOR, strk = a.STRK;
+        o.shoreG.visible = !!(shor && day >= shor[0] && (!strk || day < strk[1]));
+
+        // 4) RS-16 Reshore (res_in .. res_out)
+        o.reshoreG.visible = (day >= o.st.res_in && day <= o.st.res_out);
+
+        // 5) Geçici Stabilite Çaprazları (COL/SHOR aktifken ve POUR bitene kadar)
+        const pour = a.POUR;
+        o.braceG.visible = !!(col && day >= col[0] && (!pour || day <= pour[1] + 2));
+
+        // 6) Demir Donatı (RBAR başlangıcından POUR bitişine kadar)
+        const rbar = a.RBAR;
+        o.rebarG.visible = !!(rbar && day >= rbar[0] && (!pour || day < pour[1]));
+
+        // 7) Beton Döşeme (POUR sırasında büyür, sonrası kalıcı kürlenmiş)
+        if (pour && day >= pour[0]) {
+          const p = Math.min(1, (day - pour[0]) / Math.max(0.5, pour[1] - pour[0]));
+          o.slab.visible = true;
+          o.slab.scale.x = Math.max(0.08, p);
+          o.slab.material = (day <= pour[1]) ? slabMatWet : slabMatCured;
+        } else {
+          o.slab.visible = false;
+        }
+      });
+
+      document.getElementById('pct').textContent = Math.round((doneActs / Math.max(1, totalActs)) * 100) + '%';
+      document.getElementById('activeCnt').textContent = activeTrades.length + ' aktif';
+
+      // Sağ panel aktif işler listesi
+      const listEl = document.getElementById('actList');
+      if (activeTrades.length === 0) {
+        listEl.innerHTML = '<div style="color:#64748b;font-size:11px">Bu günde aktif iş yok (beton kürlenme/bekleme).</div>';
+      } else {
+        listEl.innerHTML = activeTrades.slice(0, 12).map(t =>
+          `<div class="act-item"><span><b>${t.id}</b> (${t.crew})</span><span class="badge" style="background:${BADGE_BG[t.type]||'#cbd5e1'}">${t.type}</span></div>`
+        ).join('');
+      }
+      if (selectedStage) renderInspector();
+
+      // --- 3 Kule Vinç Gerçekçi Pick & Place Animasyonu ---
+      Object.values(cranes).forEach(cr => {
+        const tgtObj = craneTargets[cr.id];
+        const stEl = document.getElementById('st-' + cr.id);
+        if (!tgtObj) {
+          // Bekleme: yavaşça rüzgar yönüne döner, boş kanca yukarıda
+          cr.slew.rotation.y += dt * 0.15;
+          cr.trolley.position.x += (8 - cr.trolley.position.x) * 0.04;
+          const len = 3.5;
+          cr.cable.scale.y = len; cr.cable.position.y = -len / 2;
+          cr.hookGrp.position.y = -len;
+          cr.payload.visible = false;
+          stEl.textContent = 'Beklemede (boşta)';
+          return;
+        }
+
+        // Döngü fazı (0..1):
+        // 0.00-0.25: Depoya dön & kancayı indir
+        // 0.25-0.45: Malzemeyi kaldır
+        // 0.45-0.75: Hedef zone'a dön & trolley'i sür
+        // 0.75-1.00: Malzemeyi kata indir & bırak
+        cr.phase = (cr.phase + dt * (playing ? 0.35 : 0.18)) % 1;
+        const ph = cr.phase;
+        const picking = ph < 0.45;
+        const goal = picking ? cr.staging : tgtObj;
+
+        const dx = goal.x - cr.x, dz = goal.z - cr.z;
+        const targetYaw = -Math.atan2(dz, dx);
+        let diff = targetYaw - cr.slew.rotation.y;
+        while (diff > Math.PI) diff -= 2 * Math.PI;
+        while (diff < -Math.PI) diff += 2 * Math.PI;
+        cr.slew.rotation.y += diff * Math.min(1, dt * 4.5);
+
+        const dist = Math.min(31, Math.max(4, Math.hypot(dx, dz)));
+        cr.trolley.position.x += (dist - cr.trolley.position.x) * Math.min(1, dt * 4.5);
+
+        // Kanca yüksekliği hesapla
+        const maxDrop = cr.topY - 2.0;
+        const targetDrop = cr.topY - tgtObj.y - 1.5;
+        let cableLen = 4.0;
+        if (ph < 0.25) {
+          cableLen = 4.0 + (ph / 0.25) * (maxDrop - 4.0); // Depoya in
+          cr.payload.visible = false;
+          stEl.textContent = `${tgtObj.id} (${tgtObj.type}): Malzeme alıyor`;
+        } else if (ph < 0.45) {
+          const u = (ph - 0.25) / 0.20;
+          cableLen = maxDrop - u * (maxDrop - 4.0); // Yükü kaldır
+          cr.payload.visible = true;
+          cr.payload.material.color.setHex(PAYLOAD_COLS[tgtObj.type] || 0x38bdf8);
+          stEl.textContent = `${tgtObj.id} (${tgtObj.type}): Yükü kaldırıyor`;
+        } else if (ph < 0.75) {
+          cableLen = 4.5; // Havada zone'a taşı
+          cr.payload.visible = true;
+          stEl.textContent = `${tgtObj.id} (${tgtObj.type}): Bölgeye taşıyor`;
+        } else {
+          const u = (ph - 0.75) / 0.25;
+          const down = u < 0.6 ? (u / 0.6) : (1 - (u - 0.6) / 0.4);
+          cableLen = 4.5 + down * Math.max(2, targetDrop - 4.5); // Kata indir
+          cr.payload.visible = u < 0.65;
+          stEl.textContent = `${tgtObj.id} (${tgtObj.type}): Kata yerleştiriyor`;
+        }
+        cr.cable.scale.y = cableLen;
+        cr.cable.position.y = -cableLen / 2;
+        cr.hookGrp.position.y = -cableLen;
+      });
+    }
+
+    // --- UI Kontrolleri ---
+    const playBtn = document.getElementById('play');
+    const scrub = document.getElementById('scrub');
+    const spd = document.getElementById('speed');
+    playBtn.onclick = () => {
+      if (day >= MAX_DAY) day = 0;
+      playing = !playing;
+      playBtn.textContent = playing ? '⏸ Duraklat' : '▶ Başlat';
+    };
+    document.getElementById('reset').onclick = () => {
+      day = 0; playing = false; playBtn.textContent = '▶ Başlat';
+    };
+    scrub.oninput = () => { day = +scrub.value; playing = false; playBtn.textContent = '▶ Başlat'; };
+    spd.oninput = () => { speed = +spd.value; document.getElementById('spdLbl').textContent = speed.toFixed(1) + ' gün/sn'; };
+
+    let last = performance.now();
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.08, (now - last) / 1000);
+      last = now;
+      if (playing) {
+        day += dt * speed;
+        if (day >= MAX_DAY) { day = MAX_DAY; playing = false; playBtn.textContent = '▶ Başlat'; }
+      }
+      updateScene(dt);
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(loop);
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / (innerHeight - 78);
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight - 78);
+    });
+  </script>
+</body>
+</html>
