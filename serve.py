@@ -139,6 +139,14 @@ TOOLS = [
         path="string",
     ),
     tool(
+        "search_files",
+        "Search file contents by keyword or regex across a directory "
+        "(default '.'). Returns matching file:line snippets. Use this to "
+        "locate relevant specs/values instead of reading every file.",
+        pattern="string",
+        path="string",
+    ),
+    tool(
         "view_image",
         "View an image file (PNG/JPG) such as a drawing sheet or diagram so "
         "you can read it visually. Returns the image for you to inspect.",
@@ -337,6 +345,13 @@ async def run_tool(session, fn, mcp_clients):
           "-not -path '*/.*' -printf '%y %s %p\\n' 2>/dev/null | sort -k3"
       )
       return clip(result["output"] or "(empty directory)")
+    if name == "search_files":
+      pat = json.dumps(args.get("pattern") or "")
+      root = json.dumps(args.get("path") or ".")
+      result = await session.exec(
+          f"grep -rniI --exclude-dir=.git {pat} {root} 2>/dev/null | head -80"
+      )
+      return clip(result["output"] or "(no matches)")
     return f"error: there is no tool named {name}"
   # ValueError: content with an unpaired surrogate
   except (taskbridge.TaskError, taskbridge.MCPError, KeyError, ValueError) as exc:
